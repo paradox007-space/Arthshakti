@@ -1,17 +1,20 @@
 ﻿import React, { useState } from 'react';
 import { 
   User, Shield, CreditCard, Lock, RefreshCw, 
-  Trash2, CheckCircle2, Download
+  Trash2, CheckCircle2, Download, Plus, AlertCircle
 } from 'lucide-react';
 import type { FinancialAccount, User as UserType } from '../types';
+import type { CreateAccountRequest } from '../services/api';
 
 interface SettingsPageProps {
   currentUser: UserType | null;
   accounts: FinancialAccount[];
   onOpenBankSync: () => void;
+  onDeleteAccount?: (id: string) => Promise<void>;
+  onCreateAccount?: (request: CreateAccountRequest) => Promise<void>;
 }
 
-export const SettingsPage: React.FC<SettingsPageProps> = ({ currentUser, accounts, onOpenBankSync }) => {
+export const SettingsPage: React.FC<SettingsPageProps> = ({ currentUser, accounts, onOpenBankSync, onCreateAccount }) => {
   const [activeTab, setActiveTab] = useState<'profile' | 'security' | 'accounts' | 'privacy'>('profile');
   
   // Profile state
@@ -23,6 +26,69 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ currentUser, account
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(true);
   const [currentPwd, setCurrentPwd] = useState('');
   const [newPwd, setNewPwd] = useState('');
+
+  // Account creation state
+  const [showAddAccount, setShowAddAccount] = useState(false);
+  const [accName, setAccName] = useState('');
+  const [accBankName, setAccBankName] = useState('');
+  const [accNumber, setAccNumber] = useState('');
+  const [accType, setAccType] = useState<FinancialAccount['accountType']>('SAVINGS');
+  const [accBalance, setAccBalance] = useState('');
+  const [isCreatingAccount, setIsCreatingAccount] = useState(false);
+  const [accountError, setAccountError] = useState<string | null>(null);
+
+  const handleAddAccountSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isCreatingAccount) return;
+    setAccountError(null);
+
+    const trimmedName = accName.trim();
+    const trimmedBank = accBankName.trim();
+    const trimmedNumber = accNumber.trim();
+    const parsedBalance = Number(accBalance);
+
+    if (!trimmedName) {
+      setAccountError('Account name is required.');
+      return;
+    }
+    if (!trimmedBank) {
+      setAccountError('Bank name is required.');
+      return;
+    }
+    if (!trimmedNumber || trimmedNumber.length < 4) {
+      setAccountError('Please enter a valid account number or identifier (at least 4 characters).');
+      return;
+    }
+    if (accBalance.trim() === '' || Number.isNaN(parsedBalance)) {
+      setAccountError('Please enter a valid initial balance.');
+      return;
+    }
+
+    if (!onCreateAccount) return;
+
+    setIsCreatingAccount(true);
+    try {
+      await onCreateAccount({
+        name: trimmedName,
+        bankName: trimmedBank,
+        accountNumber: trimmedNumber,
+        accountType: accType,
+        balance: parsedBalance,
+      });
+      setAccName('');
+      setAccBankName('');
+      setAccNumber('');
+      setAccType('SAVINGS');
+      setAccBalance('');
+      setShowAddAccount(false);
+      setSavedNotice('Financial account added to your portfolio.');
+      setTimeout(() => setSavedNotice(null), 4000);
+    } catch (err) {
+      setAccountError(err instanceof Error ? err.message : 'Unable to add financial account.');
+    } finally {
+      setIsCreatingAccount(false);
+    }
+  };
 
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
@@ -234,20 +300,180 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ currentUser, account
       {/* Tab 3: Connected Banks */}
       {activeTab === 'accounts' && (
         <div className="glass-panel" style={{ padding: '2rem', maxWidth: '720px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
             <div>
               <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--text-primary)' }}>Connected Financial Feeds</h3>
               <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                Account Aggregator consent frameworks & sandbox synchronizers
+                Record and track your financial accounts and balances
               </p>
             </div>
-            <button onClick={onOpenBankSync} className="btn-primary" style={{ fontSize: '0.78rem', padding: '0.45rem 0.95rem' }}>
-              <RefreshCw size={13} /> Sync All Feeds
-            </button>
+            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAddAccount(!showAddAccount);
+                  setAccountError(null);
+                }}
+                className="btn-glass"
+                style={{ fontSize: '0.78rem', padding: '0.45rem 0.95rem' }}
+              >
+                <Plus size={13} /> Add Financial Account
+              </button>
+              <button onClick={onOpenBankSync} className="btn-primary" style={{ fontSize: '0.78rem', padding: '0.45rem 0.95rem' }}>
+                <RefreshCw size={13} /> Sync All Feeds
+              </button>
+            </div>
           </div>
 
+          {showAddAccount && (
+            <form
+              onSubmit={handleAddAccountSubmit}
+              style={{
+                padding: '1.25rem',
+                marginBottom: '1.25rem',
+                borderRadius: 'var(--radius-md)',
+                background: 'rgba(255, 255, 255, 0.03)',
+                border: '1px solid var(--border-light)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.9rem'
+              }}
+            >
+              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+                Add Financial Account
+              </div>
+
+              {accountError && (
+                <div style={{
+                  padding: '0.65rem 0.85rem',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'rgba(239, 68, 68, 0.1)',
+                  border: '1px solid rgba(239, 68, 68, 0.3)',
+                  color: '#f87171',
+                  fontSize: '0.78rem',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.5rem'
+                }}>
+                  <AlertCircle size={15} style={{ flexShrink: 0 }} />
+                  <span>{accountError}</span>
+                </div>
+              )}
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '0.3rem' }}>
+                    Account Name *
+                  </label>
+                  <input
+                    type="text"
+                    value={accName}
+                    onChange={(e) => setAccName(e.target.value)}
+                    placeholder="e.g. HDFC Savings"
+                    className="glass-input"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '0.3rem' }}>
+                    Bank Name *
+                  </label>
+                  <input
+                    type="text"
+                    value={accBankName}
+                    onChange={(e) => setAccBankName(e.target.value)}
+                    placeholder="e.g. HDFC Bank"
+                    className="glass-input"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '0.3rem' }}>
+                    Account Number / Identifier *
+                  </label>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    value={accNumber}
+                    onChange={(e) => setAccNumber(e.target.value)}
+                    placeholder="Stored masked (last 4 digits)"
+                    className="glass-input"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '0.3rem' }}>
+                    Account Type *
+                  </label>
+                  <select
+                    value={accType}
+                    onChange={(e) => setAccType(e.target.value as FinancialAccount['accountType'])}
+                    className="glass-input"
+                  >
+                    <option value="SAVINGS">SAVINGS</option>
+                    <option value="CURRENT">CURRENT</option>
+                    <option value="SALARY">SALARY</option>
+                    <option value="INVESTMENT">INVESTMENT</option>
+                    <option value="CREDIT_CARD">CREDIT_CARD</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '0.3rem' }}>
+                    Initial Balance (₹) *
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={accBalance}
+                    onChange={(e) => setAccBalance(e.target.value)}
+                    placeholder="0.00"
+                    className="glass-input"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '0.25rem' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAddAccount(false);
+                    setAccountError(null);
+                  }}
+                  className="btn-glass"
+                  style={{ fontSize: '0.8rem', padding: '0.45rem 0.9rem' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isCreatingAccount}
+                  className="btn-primary"
+                  style={{ fontSize: '0.8rem', padding: '0.45rem 1rem', opacity: isCreatingAccount ? 0.7 : 1 }}
+                >
+                  {isCreatingAccount ? 'Saving...' : 'Save Account'}
+                </button>
+              </div>
+            </form>
+          )}
+
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-            {accounts.map(acc => (
+            {accounts.length === 0 ? (
+              <div style={{
+                padding: '1.5rem',
+                textAlign: 'center',
+                fontSize: '0.84rem',
+                color: 'var(--text-muted)',
+                borderRadius: 'var(--radius-md)',
+                border: '1px dashed var(--border-light)'
+              }}>
+                No financial accounts added yet. Click &quot;Add Financial Account&quot; to record your first account.
+              </div>
+            ) : accounts.map(acc => (
               <div 
                 key={acc.id}
                 style={{
@@ -277,8 +503,8 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ currentUser, account
                   </div>
                   <button
                     onClick={() => {
-                      setSavedNotice(`Consent revoked for ${acc.bankName}. Feeds disconnected.`);
-                      setTimeout(() => setSavedNotice(null), 3000);
+                      setSavedNotice(`Consent management for ${acc.bankName} is not currently connected. No account was modified.`);
+                      setTimeout(() => setSavedNotice(null), 4000);
                     }}
                     style={{
                       background: 'transparent',

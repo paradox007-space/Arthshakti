@@ -1,25 +1,27 @@
 import React, { useState } from 'react';
-import { Mail, Lock, ArrowRight, Eye, EyeOff, CheckCircle2, User, KeyRound } from 'lucide-react';
-import type { UserRole } from '../types';
+import { Mail, Lock, ArrowRight, Eye, EyeOff, CheckCircle2, Loader2, AlertCircle } from 'lucide-react';
 
 interface LoginPageProps {
-  onLogin: (role: UserRole) => void;
+  onLogin: (email: string, password: string) => Promise<void>;
   onNavigateRegister: () => void;
 }
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onNavigateRegister }) => {
-  const [email, setEmail] = useState('ujjwaldubey29aug@gmail.com');
-  const [password, setPassword] = useState('••••••••••••');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
   const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
   const [resetSent, setResetSent] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const newErrors: { email?: string; password?: string } = {};
+    setApiError(null);
 
     if (!email || !/\S+@\S+\.\S+/.test(email)) {
       newErrors.email = 'Please enter a valid email address';
@@ -33,20 +35,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onNavigateRegiste
       return;
     }
 
-    // Default to USER role on standard submit
-    onLogin(email.includes('admin') ? 'ADMIN' : 'USER');
-  };
-
-  const handleQuickDemoUser = () => {
-    setEmail('ujjwaldubey29aug@gmail.com');
-    setPassword('DemoPass@2026');
-    onLogin('USER');
-  };
-
-  const handleQuickDemoAdmin = () => {
-    setEmail('admin@arthshakti.in');
-    setPassword('AdminSecure@2026');
-    onLogin('ADMIN');
+    setIsLoading(true);
+    try {
+      await onLogin(email.trim(), password);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'Unable to sign in. Please try again.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -222,51 +218,42 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLogin, onNavigateRegiste
             </label>
           </div>
 
+          {/* API Error Banner */}
+          {apiError && (
+            <div style={{
+              padding: '0.75rem 0.9rem',
+              borderRadius: 'var(--radius-md)',
+              background: 'rgba(239, 68, 68, 0.1)',
+              border: '1px solid rgba(239, 68, 68, 0.35)',
+              color: '#f87171',
+              fontSize: '0.8rem',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem'
+            }}>
+              <AlertCircle size={16} style={{ flexShrink: 0 }} />
+              <span>{apiError}</span>
+            </div>
+          )}
+
           {/* Submit Button */}
           <button
             type="submit"
+            disabled={isLoading}
             className="btn-primary"
-            style={{ width: '100%', padding: '0.8rem', fontSize: '0.92rem', marginTop: '0.5rem' }}
+            style={{ width: '100%', padding: '0.8rem', fontSize: '0.92rem', marginTop: '0.5rem', opacity: isLoading ? 0.75 : 1 }}
           >
-            Sign In to ArthShakti <ArrowRight size={16} />
+            {isLoading ? (
+              <>
+                <Loader2 size={16} className="animate-spin" /> Signing In...
+              </>
+            ) : (
+              <>
+                Sign In to ArthShakti <ArrowRight size={16} />
+              </>
+            )}
           </button>
         </form>
-
-        {/* 1-Click Demo Profiles (Convenient for evaluators) */}
-        <div style={{
-          marginTop: '1.75rem',
-          paddingTop: '1.25rem',
-          borderTop: '1px solid var(--border-glass)'
-        }}>
-          <div style={{
-            fontSize: '0.72rem',
-            color: 'var(--text-muted)',
-            textAlign: 'center',
-            textTransform: 'uppercase',
-            letterSpacing: '0.04em',
-            marginBottom: '0.75rem'
-          }}>
-            One-Click Portfolio Access
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.65rem' }}>
-            <button
-              onClick={handleQuickDemoUser}
-              className="btn-glass"
-              style={{ fontSize: '0.76rem', padding: '0.55rem' }}
-            >
-              <User size={13} style={{ color: 'var(--brand-red)' }} /> Demo User
-            </button>
-
-            <button
-              onClick={handleQuickDemoAdmin}
-              className="btn-glass"
-              style={{ fontSize: '0.76rem', padding: '0.55rem' }}
-            >
-              <KeyRound size={13} style={{ color: 'var(--brand-red)' }} /> Demo Admin
-            </button>
-          </div>
-        </div>
 
         {/* Link to Register */}
         <div style={{ textAlign: 'center', marginTop: '1.5rem', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>

@@ -9,8 +9,12 @@ import type { BudgetCategory, SavingsGoal } from '../types';
 interface BudgetsPageProps {
   budgets: BudgetCategory[];
   goals: SavingsGoal[];
+  isAdmin?: boolean;
   onUpdateBudget: (budget: BudgetCategory) => void;
+  onDeleteBudget?: (id: string) => Promise<void> | void;
   onAddGoal: (goal: SavingsGoal) => void;
+  onContributeGoal?: (id: string, amount: number) => Promise<void> | void;
+  onDeleteGoal?: (id: string) => Promise<void> | void;
   onOpenArthAI: () => void;
   activeSection?: string;
   onSelectSection?: (section: string) => void;
@@ -19,8 +23,10 @@ interface BudgetsPageProps {
 export const BudgetsPage: React.FC<BudgetsPageProps> = ({
   budgets,
   goals,
+  isAdmin = false,
   onUpdateBudget,
   onAddGoal,
+  onContributeGoal,
   onOpenArthAI,
   activeSection = 'budgets',
   onSelectSection
@@ -68,8 +74,8 @@ export const BudgetsPage: React.FC<BudgetsPageProps> = ({
   const totalAllocated = budgets.reduce((a, b) => a + b.allocated, 0);
   const totalSpent = budgets.reduce((a, b) => a + b.spent, 0);
   const totalRemaining = totalAllocated - totalSpent;
-  const totalPercent = Math.round((totalSpent / totalAllocated) * 100);
-  const overThresholdCount = budgets.filter(b => (b.spent / b.allocated) >= 0.85).length;
+  const totalPercent = totalAllocated > 0 ? Math.round((totalSpent / totalAllocated) * 100) : 0;
+  const overThresholdCount = budgets.filter(b => b.allocated > 0 && (b.spent / b.allocated) >= 0.85).length;
 
   // Goals calculations
   const totalTargetAmount = goals.reduce((a, b) => a + b.targetAmount, 0);
@@ -77,14 +83,14 @@ export const BudgetsPage: React.FC<BudgetsPageProps> = ({
   const totalGoalPercent = totalTargetAmount > 0 ? Math.round((totalCurrentAmount / totalTargetAmount) * 100) : 0;
   const totalRemainingToSave = Math.max(0, totalTargetAmount - totalCurrentAmount);
 
-  const budgetHistoryData = [
+  const budgetHistoryData = isAdmin ? [
     { month: 'Jul', budgeted: 75000, actual: 71000 },
     { month: 'Aug', budgeted: 80000, actual: 63000 },
     { month: 'Sep', budgeted: 80000, actual: 67000 },
     { month: 'Oct', budgeted: 85000, actual: 74000 },
     { month: 'Nov', budgeted: 85000, actual: 66000 },
     { month: 'Dec', budgeted: 85000, actual: 68211 }
-  ];
+  ] : [];
 
   const handleSaveBudget = (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,12 +122,14 @@ export const BudgetsPage: React.FC<BudgetsPageProps> = ({
     }
   };
 
-  const handleSaveDeposit = (e: React.FormEvent) => {
+  const handleSaveDeposit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (depositGoal && depositAmount) {
       const val = parseFloat(depositAmount);
       if (!isNaN(val) && val > 0) {
-        depositGoal.currentAmount = Math.min(depositGoal.targetAmount, depositGoal.currentAmount + val);
+        if (onContributeGoal) {
+          await onContributeGoal(depositGoal.id, val);
+        }
         setDepositGoal(null);
         setDepositAmount('');
       }
@@ -564,18 +572,35 @@ export const BudgetsPage: React.FC<BudgetsPageProps> = ({
             </div>
 
             <div style={{ width: '100%', height: '220px' }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={budgetHistoryData} margin={{ top: 10, right: 0, left: -20, bottom: 0 }}>
-                  <XAxis dataKey="month" stroke="rgba(0,0,0,0.15)" tick={{ fill: '#64748b', fontSize: 11 }} />
-                  <YAxis stroke="rgba(0,0,0,0.15)" tick={{ fill: '#64748b', fontSize: 10 }} tickFormatter={(v) => `₹${v/1000}k`} />
-                  <Tooltip 
-                    formatter={(val: any) => [`₹${Number(val).toLocaleString('en-IN')}`, '']}
-                    contentStyle={{ backgroundColor: 'var(--surface-card)', border: '1px solid var(--border-light)', borderRadius: '8px', color: 'var(--text-primary)', boxShadow: 'var(--shadow-md)' }}
-                  />
-                  <Bar dataKey="budgeted" fill="#4F46E5" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="actual" fill="#E85D2F" radius={[4, 4, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
+              {budgetHistoryData.length === 0 ? (
+                <div style={{
+                  height: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  textAlign: 'center',
+                  padding: '1rem',
+                  borderRadius: 'var(--radius-md)',
+                  border: '1px dashed var(--border-light)',
+                  color: 'var(--text-muted)',
+                  fontSize: '0.82rem'
+                }}>
+                  Historical budget data will appear here once multi-month budget history is available.
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={budgetHistoryData} margin={{ top: 10, right: 0, left: -20, bottom: 0 }}>
+                    <XAxis dataKey="month" stroke="rgba(0,0,0,0.15)" tick={{ fill: '#64748b', fontSize: 11 }} />
+                    <YAxis stroke="rgba(0,0,0,0.15)" tick={{ fill: '#64748b', fontSize: 10 }} tickFormatter={(v) => `₹${v/1000}k`} />
+                    <Tooltip 
+                      formatter={(val: any) => [`₹${Number(val).toLocaleString('en-IN')}`, '']}
+                      contentStyle={{ backgroundColor: 'var(--surface-card)', border: '1px solid var(--border-light)', borderRadius: '8px', color: 'var(--text-primary)', boxShadow: 'var(--shadow-md)' }}
+                    />
+                    <Bar dataKey="budgeted" fill="#4F46E5" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="actual" fill="#E85D2F" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
             </div>
           </div>
         </section>
@@ -903,10 +928,18 @@ export const BudgetsPage: React.FC<BudgetsPageProps> = ({
               </div>
               <div>
                 <h5 style={{ fontSize: '0.96rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
-                  Savings Velocity: High Momentum
+                  {isAdmin
+                    ? 'Savings Velocity: High Momentum'
+                    : goals.length === 0
+                      ? 'Savings Progress: No Goals Yet'
+                      : `Savings Progress: ${totalGoalPercent}% Funded`}
                 </h5>
                 <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '2px 0 0' }}>
-                  At your current average monthly savings allocation, your Emergency Fund will achieve 100% completion by October 2026.
+                  {isAdmin
+                    ? 'At your current average monthly savings allocation, your Emergency Fund will achieve 100% completion by October 2026.'
+                    : goals.length === 0
+                      ? 'Create a savings goal to track progress from your recorded contributions.'
+                      : `Progress is calculated from your recorded contributions across ${goals.length} active savings goal${goals.length === 1 ? '' : 's'}.`}
                 </p>
               </div>
             </div>

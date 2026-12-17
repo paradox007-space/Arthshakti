@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Navbar } from './components/common/Navbar';
 import { Sidebar } from './components/common/Sidebar';
 import { DashboardPage } from './pages/DashboardPage';
@@ -18,8 +18,6 @@ import { NotificationsDrawer } from './components/common/NotificationsDrawer';
 import { ArthAIQuickWidget } from './components/common/ArthAIQuickWidget';
 
 import {
-  MOCK_CURRENT_USER,
-  MOCK_ADMIN_USER,
   MOCK_ACCOUNTS,
   MOCK_TRANSACTIONS,
   MOCK_MONTHLY_TRENDS,
@@ -28,29 +26,83 @@ import {
   MOCK_GOALS,
   MOCK_NOTIFICATIONS
 } from './mock/mockData';
+import { ApiError, ApiService, type CreateAccountRequest, type ReportSummaryDto, type TransactionRecord } from './services/api';
 import type { 
-  User, UserRole, Transaction, FinancialAccount, 
-  BudgetCategory, SavingsGoal, NotificationItem 
+  User, Transaction, FinancialAccount, 
+  BudgetCategory, SavingsGoal, NotificationItem, MonthlyTrend 
 } from './types';
+
+const SPENDING_PALETTE = ['#d9b99b', 'var(--brand-red)', '#E85D2F', '#10b981', '#38bdf8'];
+
+function getCurrentMonthRange(): { startDate: string; endDate: string } {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return {
+    startDate: `${year}-${month}-01`,
+    endDate: `${year}-${month}-${day}`,
+  };
+}
+
+function deriveMonthlyTrends(txList: TransactionRecord[], totalBalance: number): MonthlyTrend[] {
+  if (txList.length === 0) return [];
+  const monthMap = new Map<string, { income: number; expenses: number }>();
+
+  for (const tx of txList) {
+    if (!tx.createdAt) continue;
+    const parsed = new Date(tx.createdAt);
+    if (Number.isNaN(parsed.getTime())) continue;
+    const label = parsed.toLocaleString('en-US', { month: 'short' });
+    const entry = monthMap.get(label) || { income: 0, expenses: 0 };
+    if (tx.type === 'INCOME') entry.income += tx.amount;
+    else if (tx.type === 'EXPENSE') entry.expenses += tx.amount;
+    monthMap.set(label, entry);
+  }
+
+  return Array.from(monthMap.entries()).map(([month, vals]) => ({
+    month,
+    income: vals.income,
+    expenses: vals.expenses,
+    savings: vals.income - vals.expenses,
+    balance: totalBalance,
+  }));
+}
+
+function deriveSpendingCategories(
+  summary: ReportSummaryDto
+): { name: string; value: number; color: string; percent: number }[] {
+  return summary.categorySummaries.map((c, idx) => ({
+    name: c.category,
+    value: Number(c.totalAmount ?? 0),
+    color: SPENDING_PALETTE[idx % SPENDING_PALETTE.length],
+    percent: Math.round(Number(c.percentage ?? 0)),
+  }));
+}
 
 export const App: React.FC = () => {
   // Authentication & User State (Defaults to login page on load)
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authView, setAuthView] = useState<'app' | 'login' | 'register'>('login');
+  const [isAuthChecking, setIsAuthChecking] = useState<boolean>(() => Boolean(ApiService.getToken()));
 
   // Navigation State
   const [activeTab, setActiveTab] = useState('overview');
   const [activeSidebarSection, setActiveSidebarSection] = useState('overview');
 
-  // Financial Data State
-  const [accounts, setAccounts] = useState<FinancialAccount[]>(MOCK_ACCOUNTS);
-  const [transactions, setTransactions] = useState<Transaction[]>(MOCK_TRANSACTIONS);
-  const [budgets, setBudgets] = useState<BudgetCategory[]>(MOCK_BUDGETS);
-  const [goals, setGoals] = useState<SavingsGoal[]>(MOCK_GOALS);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(MOCK_NOTIFICATIONS);
-
-  const monthlyTrends = MOCK_MONTHLY_TRENDS;
-  const spendingCategories = MOCK_SPENDING_CATEGORIES;
+  // Financial Data State (Initialized empty; populated from backend for USER or demo data for ADMIN)
+  const [accounts, setAccounts] = useState<FinancialAccount[]>([]);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [budgets, setBudgets] = useState<BudgetCategory[]>([]);
+  const [goals, setGoals] = useState<SavingsGoal[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [monthlyTrends, setMonthlyTrends] = useState<MonthlyTrend[]>([]);
+  const [spendingCategories, setSpendingCategories] = useState<{ name: string; value: number; color: string; percent: number }[]>([]);
+  const [reportSummary, setReportSummary] = useState<ReportSummaryDto | null>(null);
+  const [isDataLoading, setIsDataLoading] = useState(false);
+  const [dataError, setDataError] = useState<string | null>(null);
+  const requestEpochRef = useRef(0);
+  const isMutationRef = useRef(false);
 
   // Modals State
   const [addTxOpen, setAddTxOpen] = useState(false);
@@ -61,138 +113,673 @@ export const App: React.FC = () => {
   const [aiInitialQuery, setAiInitialQuery] = useState<string | undefined>(undefined);
 
   // Computed Values
-  const monthlyExpenses = 68211.00;
-  const monthlyIncome = 125000.00;
-  const topCategory = { name: 'Food & Dining', amount: 24500, percent: 60 };
+  const isAdminUser = currentUser?.role === 'ADMIN';
+  const monthlyExpenses = isAdminUser ? 68211.00 : Number(reportSummary?.totalExpense ?? 0);
+  const monthlyIncome = isAdminUser ? 125000.00 : Number(reportSummary?.totalIncome ?? 0);
+  const topCategory = isAdminUser
+    ? { name: 'Food & Dining', amount: 24500, percent: 60 }
+    : spendingCategories.length > 0
+      ? { name: spendingCategories[0].name, amount: spendingCategories[0].value, percent: spendingCategories[0].percent }
+      : { name: 'None', amount: 0, percent: 0 };
 
-  // Handlers
-  const handleLogin = (role: UserRole) => {
-    setCurrentUser(role === 'ADMIN' ? MOCK_ADMIN_USER : MOCK_CURRENT_USER);
-    setAuthView('app');
-    if (role === 'ADMIN') setActiveTab('admin');
-    else setActiveTab('overview');
+  const clearFinancialState = () => {
+    setAccounts([]);
+    setTransactions([]);
+    setBudgets([]);
+    setGoals([]);
+    setNotifications([]);
+    setMonthlyTrends([]);
+    setSpendingCategories([]);
+    setReportSummary(null);
+    setDataError(null);
+    setIsDataLoading(false);
   };
 
-  const handleLogout = () => {
+  const loadFinancialDataForUser = async (user: User) => {
+    const epoch = ++requestEpochRef.current;
+
+    if (user.role === 'ADMIN') {
+      setAccounts(MOCK_ACCOUNTS);
+      setTransactions(MOCK_TRANSACTIONS);
+      setBudgets(MOCK_BUDGETS);
+      setGoals(MOCK_GOALS);
+      setNotifications(MOCK_NOTIFICATIONS);
+      setMonthlyTrends(MOCK_MONTHLY_TRENDS);
+      setSpendingCategories(MOCK_SPENDING_CATEGORIES);
+      setReportSummary(null);
+      setDataError(null);
+      setIsDataLoading(false);
+      return;
+    }
+
+    clearFinancialState();
+    setIsDataLoading(true);
+    try {
+      const monthRange = getCurrentMonthRange();
+      const [fetchedAccounts, fetchedTransactions, fetchedBudgets, fetchedGoals, fetchedSummary] = await Promise.all([
+        ApiService.getAccounts(),
+        ApiService.getTransactions(),
+        ApiService.getBudgets(),
+        ApiService.getGoals(),
+        ApiService.getReportSummary(monthRange),
+      ]);
+
+      if (epoch !== requestEpochRef.current) return;
+
+      const totalBalance = fetchedAccounts.reduce((acc, item) => acc + item.balance, 0);
+      setAccounts(fetchedAccounts);
+      setTransactions(fetchedTransactions);
+      setBudgets(fetchedBudgets);
+      setGoals(fetchedGoals);
+      setNotifications([]);
+      setReportSummary(fetchedSummary);
+      setMonthlyTrends(deriveMonthlyTrends(fetchedTransactions, totalBalance));
+      setSpendingCategories(deriveSpendingCategories(fetchedSummary));
+      setDataError(null);
+    } catch (err) {
+      if (epoch !== requestEpochRef.current) return;
+      if (err instanceof ApiError && err.status === 401) {
+        ApiService.setToken(null);
+        clearFinancialState();
+        setCurrentUser(null);
+        setAuthView('login');
+        return;
+      }
+      setDataError(err instanceof Error ? err.message : 'Unable to load your financial data.');
+    } finally {
+      if (epoch === requestEpochRef.current) {
+        setIsDataLoading(false);
+      }
+    }
+  };
+
+  // Restore authenticated session on page refresh by validating stored JWT with backend
+  useEffect(() => {
+    const token = ApiService.getToken();
+    if (!token) {
+      setIsAuthChecking(false);
+      return;
+    }
+
+    let cancelled = false;
+    ApiService.getCurrentUser()
+      .then((authUser) => {
+        if (cancelled) return;
+        const user: User = {
+          id: authUser.id,
+          name: authUser.fullName,
+          email: authUser.email,
+          role: authUser.role,
+          phone: authUser.phone,
+          joinedDate: 'Active Session'
+        };
+        setCurrentUser(user);
+        setAuthView('app');
+        setActiveTab(authUser.role === 'ADMIN' ? 'admin' : 'overview');
+        void loadFinancialDataForUser(user);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        ApiService.setToken(null);
+        clearFinancialState();
+        setCurrentUser(null);
+        setAuthView('login');
+      })
+      .finally(() => {
+        if (!cancelled) setIsAuthChecking(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Handlers
+  const handleLogin = async (email: string, password: string) => {
+    const res = await ApiService.login(email, password);
+    const user: User = {
+      id: res.userId,
+      name: res.fullName,
+      email: res.email,
+      role: res.role,
+      joinedDate: 'Active Session'
+    };
+    setCurrentUser(user);
+    setAuthView('app');
+    setActiveTab(res.role === 'ADMIN' ? 'admin' : 'overview');
+    await loadFinancialDataForUser(user);
+  };
+
+  const handleRegister = async (fullName: string, email: string, password: string) => {
+    const res = await ApiService.register(fullName, email, password);
+    const user: User = {
+      id: res.userId,
+      name: res.fullName,
+      email: res.email,
+      role: res.role,
+      joinedDate: 'Just Joined'
+    };
+    setCurrentUser(user);
+    setAuthView('app');
+    setActiveTab('overview');
+    await loadFinancialDataForUser(user);
+  };
+
+  const handleLogout = async () => {
+    requestEpochRef.current += 1;
+    await ApiService.logout();
+    clearFinancialState();
     setCurrentUser(null);
     setAuthView('login');
   };
 
-  const handleSwitchUserRole = (role: UserRole) => {
-    if (role === 'ADMIN') {
-      setCurrentUser(MOCK_ADMIN_USER);
-      setActiveTab('admin');
-    } else {
-      setCurrentUser(MOCK_CURRENT_USER);
-      setActiveTab('overview');
+  const handleApiFailure = (err: unknown, fallbackMessage: string, epoch: number) => {
+    if (epoch !== requestEpochRef.current) return;
+    if (err instanceof ApiError && err.status === 401) {
+      ApiService.setToken(null);
+      clearFinancialState();
+      setCurrentUser(null);
+      setAuthView('login');
+      return;
     }
+    setDataError(err instanceof Error ? err.message : fallbackMessage);
+  };
+
+  const refreshUserPortfolio = async (epoch: number) => {
+    const monthRange = getCurrentMonthRange();
+    const [fetchedAccounts, fetchedTransactions, fetchedBudgets, fetchedSummary] = await Promise.all([
+      ApiService.getAccounts(),
+      ApiService.getTransactions(),
+      ApiService.getBudgets(),
+      ApiService.getReportSummary(monthRange),
+    ]);
+    if (epoch !== requestEpochRef.current) return;
+
+    const totalBalance = fetchedAccounts.reduce((acc, item) => acc + item.balance, 0);
+    setAccounts(fetchedAccounts);
+    setTransactions(fetchedTransactions);
+    setBudgets(fetchedBudgets);
+    setReportSummary(fetchedSummary);
+    setMonthlyTrends(deriveMonthlyTrends(fetchedTransactions, totalBalance));
+    setSpendingCategories(deriveSpendingCategories(fetchedSummary));
   };
 
   // Transaction CRUD
-  const handleAddTransaction = (newTxData: Omit<Transaction, 'id' | 'status' | 'isImported'>) => {
-    const createdTx: Transaction = {
-      ...newTxData,
-      id: `tx_${Date.now()}`,
-      status: 'MANUAL',
-      isImported: false
-    };
+  const handleAddTransaction = async (newTxData: Omit<Transaction, 'id' | 'status' | 'isImported'>) => {
+    if (currentUser?.role === 'ADMIN') {
+      const createdTx: Transaction = {
+        ...newTxData,
+        id: `tx_${Date.now()}`,
+        status: 'MANUAL',
+        isImported: false
+      };
 
-    setTransactions(prev => [createdTx, ...prev]);
+      setTransactions(prev => [createdTx, ...prev]);
 
-    // Update account balance
-    setAccounts(prev => prev.map(acc => {
-      if (acc.name === newTxData.account) {
-        const delta = newTxData.type === 'INCOME' ? newTxData.amount : -newTxData.amount;
-        return { ...acc, balance: acc.balance + delta };
-      }
-      return acc;
-    }));
+      setAccounts(prev => prev.map(acc => {
+        if (acc.name === newTxData.account) {
+          const delta = newTxData.type === 'INCOME' ? newTxData.amount : -newTxData.amount;
+          return { ...acc, balance: acc.balance + delta };
+        }
+        return acc;
+      }));
 
-    // In-app notification
-    const newNotif: NotificationItem = {
-      id: `notif_${Date.now()}`,
-      title: 'Transaction Logged',
-      message: `${newTxData.type === 'INCOME' ? '+' : '-'}₹${newTxData.amount.toLocaleString('en-IN')} for "${newTxData.description}" added to ledger.`,
-      timestamp: 'Just now',
-      type: 'INFO',
-      read: false
-    };
-    setNotifications(prev => [newNotif, ...prev]);
-  };
-
-  const handleEditTransaction = (updatedTx: Transaction) => {
-    setTransactions(prev => prev.map(t => t.id === updatedTx.id ? updatedTx : t));
-    const editNotif: NotificationItem = {
-      id: `notif_${Date.now()}`,
-      title: 'Transaction Updated',
-      message: `Record "${updatedTx.description}" revised in ledger.`,
-      timestamp: 'Just now',
-      type: 'INFO',
-      read: false
-    };
-    setNotifications(prev => [editNotif, ...prev]);
-  };
-
-  const handleDeleteTransaction = (id: string) => {
-    const txToDelete = transactions.find(t => t.id === id);
-    setTransactions(prev => prev.filter(t => t.id !== id));
-    if (txToDelete) {
-      const deleteNotif: NotificationItem = {
+      const newNotif: NotificationItem = {
         id: `notif_${Date.now()}`,
-        title: 'Transaction Removed',
-        message: `Ledger entry "${txToDelete.description}" was deleted.`,
+        title: 'Transaction Logged',
+        message: `${newTxData.type === 'INCOME' ? '+' : '-'}₹${newTxData.amount.toLocaleString('en-IN')} for "${newTxData.description}" added to ledger.`,
         timestamp: 'Just now',
-        type: 'WARNING',
+        type: 'INFO',
         read: false
       };
-      setNotifications(prev => [deleteNotif, ...prev]);
+      setNotifications(prev => [newNotif, ...prev]);
+      return;
+    }
+
+    if (currentUser?.role !== 'USER') return;
+    if (isMutationRef.current) {
+      throw new Error('Another operation is already in progress. Please wait.');
+    }
+    const epoch = requestEpochRef.current;
+    isMutationRef.current = true;
+    setDataError(null);
+
+    try {
+      const ownedAccount = accounts.find(a => a.id === newTxData.account || a.name === newTxData.account);
+      await ApiService.createTransaction({
+        description: newTxData.description,
+        merchant: newTxData.merchant,
+        amount: newTxData.amount,
+        type: newTxData.type,
+        category: newTxData.category,
+        account: ownedAccount ? ownedAccount.name : newTxData.account,
+        accountId: ownedAccount?.id,
+        paymentMethod: newTxData.paymentMethod,
+        notes: newTxData.notes,
+      });
+
+      await refreshUserPortfolio(epoch);
+      if (epoch !== requestEpochRef.current) return;
+
+      const newNotif: NotificationItem = {
+        id: `notif_${Date.now()}`,
+        title: 'Transaction Logged',
+        message: `${newTxData.type === 'INCOME' ? '+' : '-'}₹${newTxData.amount.toLocaleString('en-IN')} for "${newTxData.description}" added to ledger.`,
+        timestamp: 'Just now',
+        type: 'INFO',
+        read: false
+      };
+      setNotifications(prev => [newNotif, ...prev]);
+    } catch (err) {
+      handleApiFailure(err, 'Failed to create transaction.', epoch);
+    } finally {
+      isMutationRef.current = false;
+    }
+  };
+
+  const handleEditTransaction = async (updatedTx: Transaction) => {
+    if (currentUser?.role === 'ADMIN') {
+      setTransactions(prev => prev.map(t => t.id === updatedTx.id ? updatedTx : t));
+      const editNotif: NotificationItem = {
+        id: `notif_${Date.now()}`,
+        title: 'Transaction Updated',
+        message: `Record "${updatedTx.description}" revised in ledger.`,
+        timestamp: 'Just now',
+        type: 'INFO',
+        read: false
+      };
+      setNotifications(prev => [editNotif, ...prev]);
+      return;
+    }
+
+    if (currentUser?.role !== 'USER') return;
+    if (isMutationRef.current) {
+      throw new Error('Another operation is already in progress. Please wait.');
+    }
+    const epoch = requestEpochRef.current;
+    isMutationRef.current = true;
+    setDataError(null);
+
+    try {
+      const ownedAccount = accounts.find(a => a.id === updatedTx.account || a.name === updatedTx.account);
+      await ApiService.updateTransaction(updatedTx.id, {
+        description: updatedTx.description,
+        merchant: updatedTx.merchant,
+        amount: updatedTx.amount,
+        type: updatedTx.type,
+        category: updatedTx.category,
+        account: ownedAccount ? ownedAccount.name : updatedTx.account,
+        accountId: ownedAccount?.id,
+        paymentMethod: updatedTx.paymentMethod,
+        notes: updatedTx.notes,
+      });
+
+      await refreshUserPortfolio(epoch);
+      if (epoch !== requestEpochRef.current) return;
+
+      const editNotif: NotificationItem = {
+        id: `notif_${Date.now()}`,
+        title: 'Transaction Updated',
+        message: `Record "${updatedTx.description}" revised in ledger.`,
+        timestamp: 'Just now',
+        type: 'INFO',
+        read: false
+      };
+      setNotifications(prev => [editNotif, ...prev]);
+    } catch (err) {
+      handleApiFailure(err, 'Failed to update transaction.', epoch);
+    } finally {
+      isMutationRef.current = false;
+    }
+  };
+
+  const handleDeleteTransaction = async (id: string) => {
+    if (currentUser?.role === 'ADMIN') {
+      const txToDelete = transactions.find(t => t.id === id);
+      setTransactions(prev => prev.filter(t => t.id !== id));
+      if (txToDelete) {
+        const deleteNotif: NotificationItem = {
+          id: `notif_${Date.now()}`,
+          title: 'Transaction Removed',
+          message: `Ledger entry "${txToDelete.description}" was deleted.`,
+          timestamp: 'Just now',
+          type: 'WARNING',
+          read: false
+        };
+        setNotifications(prev => [deleteNotif, ...prev]);
+      }
+      return;
+    }
+
+    if (currentUser?.role !== 'USER') return;
+    if (isMutationRef.current) {
+      throw new Error('Another operation is already in progress. Please wait.');
+    }
+    const epoch = requestEpochRef.current;
+    isMutationRef.current = true;
+    setDataError(null);
+    const txToDelete = transactions.find(t => t.id === id);
+
+    try {
+      await ApiService.deleteTransaction(id);
+      await refreshUserPortfolio(epoch);
+      if (epoch !== requestEpochRef.current) return;
+
+      if (txToDelete) {
+        const deleteNotif: NotificationItem = {
+          id: `notif_${Date.now()}`,
+          title: 'Transaction Removed',
+          message: `Ledger entry "${txToDelete.description}" was deleted.`,
+          timestamp: 'Just now',
+          type: 'WARNING',
+          read: false
+        };
+        setNotifications(prev => [deleteNotif, ...prev]);
+      }
+    } catch (err) {
+      handleApiFailure(err, 'Failed to delete transaction.', epoch);
+    } finally {
+      isMutationRef.current = false;
     }
   };
 
   // Budget & Goal Handlers
-  const handleUpdateBudget = (updated: BudgetCategory) => {
-    setBudgets(prev => prev.map(b => b.id === updated.id ? updated : b));
-    const notif: NotificationItem = {
-      id: `notif_${Date.now()}`,
-      title: 'Budget Limit Adjusted',
-      message: `Ceiling for ${updated.name} set to ₹${updated.allocated.toLocaleString('en-IN')}.`,
-      timestamp: 'Just now',
-      type: 'SUCCESS',
-      read: false
-    };
-    setNotifications(prev => [notif, ...prev]);
+  const handleUpdateBudget = async (updated: BudgetCategory) => {
+    if (currentUser?.role === 'ADMIN') {
+      setBudgets(prev => prev.map(b => b.id === updated.id ? updated : b));
+      const notif: NotificationItem = {
+        id: `notif_${Date.now()}`,
+        title: 'Budget Limit Adjusted',
+        message: `Ceiling for ${updated.name} set to ₹${updated.allocated.toLocaleString('en-IN')}.`,
+        timestamp: 'Just now',
+        type: 'SUCCESS',
+        read: false
+      };
+      setNotifications(prev => [notif, ...prev]);
+      return;
+    }
+
+    if (currentUser?.role !== 'USER') return;
+    if (isMutationRef.current) {
+      throw new Error('Another operation is already in progress. Please wait.');
+    }
+    const epoch = requestEpochRef.current;
+    isMutationRef.current = true;
+    setDataError(null);
+
+    try {
+      const savedBudget = await ApiService.createOrUpdateBudget({
+        categoryName: updated.name,
+        allocatedAmount: updated.allocated,
+      });
+      if (epoch !== requestEpochRef.current) return;
+
+      setBudgets(prev => {
+        const exists = prev.some(b => b.id === savedBudget.id || b.name === savedBudget.name);
+        return exists
+          ? prev.map(b => (b.id === savedBudget.id || b.name === savedBudget.name) ? savedBudget : b)
+          : [savedBudget, ...prev];
+      });
+
+      const notif: NotificationItem = {
+        id: `notif_${Date.now()}`,
+        title: 'Budget Limit Adjusted',
+        message: `Ceiling for ${savedBudget.name} set to ₹${savedBudget.allocated.toLocaleString('en-IN')}.`,
+        timestamp: 'Just now',
+        type: 'SUCCESS',
+        read: false
+      };
+      setNotifications(prev => [notif, ...prev]);
+    } catch (err) {
+      handleApiFailure(err, 'Failed to update budget.', epoch);
+    } finally {
+      isMutationRef.current = false;
+    }
   };
 
-  const handleAddGoal = (goal: SavingsGoal) => {
-    setGoals(prev => [goal, ...prev]);
-    const notif: NotificationItem = {
-      id: `notif_${Date.now()}`,
-      title: 'Savings Goal Created',
-      message: `New goal "${goal.title}" target ₹${goal.targetAmount.toLocaleString('en-IN')} registered.`,
-      timestamp: 'Just now',
-      type: 'SUCCESS',
-      read: false
-    };
-    setNotifications(prev => [notif, ...prev]);
+  const handleDeleteBudget = async (id: string) => {
+    if (currentUser?.role === 'ADMIN') {
+      setBudgets(prev => prev.filter(b => b.id !== id));
+      return;
+    }
+
+    if (currentUser?.role !== 'USER') return;
+    if (isMutationRef.current) {
+      throw new Error('Another operation is already in progress. Please wait.');
+    }
+    const epoch = requestEpochRef.current;
+    isMutationRef.current = true;
+    setDataError(null);
+
+    try {
+      await ApiService.deleteBudget(id);
+      if (epoch !== requestEpochRef.current) return;
+      setBudgets(prev => prev.filter(b => b.id !== id));
+    } catch (err) {
+      handleApiFailure(err, 'Failed to delete budget.', epoch);
+    } finally {
+      isMutationRef.current = false;
+    }
+  };
+
+  const handleAddGoal = async (goal: SavingsGoal) => {
+    if (currentUser?.role === 'ADMIN') {
+      setGoals(prev => [goal, ...prev]);
+      const notif: NotificationItem = {
+        id: `notif_${Date.now()}`,
+        title: 'Savings Goal Created',
+        message: `New goal "${goal.title}" target ₹${goal.targetAmount.toLocaleString('en-IN')} registered.`,
+        timestamp: 'Just now',
+        type: 'SUCCESS',
+        read: false
+      };
+      setNotifications(prev => [notif, ...prev]);
+      return;
+    }
+
+    if (currentUser?.role !== 'USER') return;
+    if (isMutationRef.current) {
+      throw new Error('Another operation is already in progress. Please wait.');
+    }
+    const epoch = requestEpochRef.current;
+    isMutationRef.current = true;
+    setDataError(null);
+
+    try {
+      const createdGoal = await ApiService.createGoal({
+        title: goal.title,
+        targetAmount: goal.targetAmount,
+        currentAmount: goal.currentAmount,
+        deadline: goal.deadline,
+        category: goal.category,
+      });
+      if (epoch !== requestEpochRef.current) return;
+
+      setGoals(prev => [createdGoal, ...prev]);
+      const notif: NotificationItem = {
+        id: `notif_${Date.now()}`,
+        title: 'Savings Goal Created',
+        message: `New goal "${createdGoal.title}" target ₹${createdGoal.targetAmount.toLocaleString('en-IN')} registered.`,
+        timestamp: 'Just now',
+        type: 'SUCCESS',
+        read: false
+      };
+      setNotifications(prev => [notif, ...prev]);
+    } catch (err) {
+      handleApiFailure(err, 'Failed to create savings goal.', epoch);
+    } finally {
+      isMutationRef.current = false;
+    }
+  };
+
+  const handleContributeGoal = async (id: string, amount: number) => {
+    if (currentUser?.role === 'ADMIN') {
+      setGoals(prev => prev.map(g => g.id === id ? { ...g, currentAmount: Math.min(g.targetAmount, g.currentAmount + amount) } : g));
+      return;
+    }
+
+    if (currentUser?.role !== 'USER') return;
+    if (isMutationRef.current) {
+      throw new Error('Another operation is already in progress. Please wait.');
+    }
+    const epoch = requestEpochRef.current;
+    isMutationRef.current = true;
+    setDataError(null);
+
+    try {
+      const updatedGoal = await ApiService.contributeToGoal(id, amount);
+      if (epoch !== requestEpochRef.current) return;
+      setGoals(prev => prev.map(g => g.id === updatedGoal.id ? updatedGoal : g));
+    } catch (err) {
+      handleApiFailure(err, 'Failed to contribute to savings goal.', epoch);
+      throw err;
+    } finally {
+      isMutationRef.current = false;
+    }
+  };
+
+  const handleDeleteGoal = async (id: string) => {
+    if (currentUser?.role === 'ADMIN') {
+      setGoals(prev => prev.filter(g => g.id !== id));
+      return;
+    }
+
+    if (currentUser?.role !== 'USER') return;
+    if (isMutationRef.current) {
+      throw new Error('Another operation is already in progress. Please wait.');
+    }
+    const epoch = requestEpochRef.current;
+    isMutationRef.current = true;
+    setDataError(null);
+
+    try {
+      await ApiService.deleteGoal(id);
+      if (epoch !== requestEpochRef.current) return;
+      setGoals(prev => prev.filter(g => g.id !== id));
+    } catch (err) {
+      handleApiFailure(err, 'Failed to delete savings goal.', epoch);
+    } finally {
+      isMutationRef.current = false;
+    }
+  };
+
+  const handleCreateAccount = async (request: CreateAccountRequest) => {
+    if (currentUser?.role === 'ADMIN') {
+      const digits = request.accountNumber.replace(/\D/g, '');
+      const last4 = digits.length >= 4 ? digits.slice(-4) : request.accountNumber.slice(-4).padStart(4, '0');
+      const demoAccount: FinancialAccount = {
+        id: `acc_demo_${Date.now()}`,
+        name: request.name,
+        bankName: request.bankName,
+        accountNumberMasked: `•••• ${last4}`,
+        accountType: request.accountType,
+        balance: request.balance,
+        lastSynced: 'Just now',
+        syncStatus: 'SYNCED',
+        isMock: true,
+      };
+      setAccounts(prev => [demoAccount, ...prev]);
+      return;
+    }
+
+    if (currentUser?.role !== 'USER') return;
+    if (isMutationRef.current) {
+      throw new Error('Another operation is already in progress. Please wait.');
+    }
+    const epoch = requestEpochRef.current;
+    isMutationRef.current = true;
+    setDataError(null);
+
+    try {
+      const created = await ApiService.createAccount(request);
+      if (epoch !== requestEpochRef.current) return;
+      setAccounts(prev => [created, ...prev]);
+    } catch (err) {
+      handleApiFailure(err, 'Failed to create account.', epoch);
+      throw err;
+    } finally {
+      isMutationRef.current = false;
+    }
+  };
+
+  const handleDeleteAccount = async (id: string) => {
+    if (currentUser?.role === 'ADMIN') {
+      setAccounts(prev => prev.filter(a => a.id !== id));
+      return;
+    }
+
+    if (currentUser?.role !== 'USER') return;
+    if (isMutationRef.current) {
+      throw new Error('Another operation is already in progress. Please wait.');
+    }
+    const epoch = requestEpochRef.current;
+    isMutationRef.current = true;
+    setDataError(null);
+
+    try {
+      await ApiService.deleteAccount(id);
+      if (epoch !== requestEpochRef.current) return;
+      await refreshUserPortfolio(epoch);
+    } catch (err) {
+      handleApiFailure(err, 'Failed to delete account.', epoch);
+      throw err;
+    } finally {
+      isMutationRef.current = false;
+    }
   };
 
   // Bank Sync
-  const handleSyncAllAccounts = () => {
-    setAccounts(prev => prev.map(acc => ({
-      ...acc,
-      lastSynced: 'Just now',
-      syncStatus: 'SYNCED'
-    })));
+  const handleSyncAllAccounts = async () => {
+    if (currentUser?.role === 'ADMIN') {
+      setAccounts(prev => prev.map(acc => ({
+        ...acc,
+        lastSynced: 'Just now',
+        syncStatus: 'SYNCED'
+      })));
 
-    const syncNotif: NotificationItem = {
-      id: `notif_${Date.now()}`,
-      title: 'Mock Bank Synchronization Completed',
-      message: 'All accounts successfully refreshed with encrypted sandbox feed.',
-      timestamp: 'Just now',
-      type: 'SUCCESS',
-      read: false
-    };
-    setNotifications(prev => [syncNotif, ...prev]);
+      const syncNotif: NotificationItem = {
+        id: `notif_${Date.now()}`,
+        title: 'Mock Bank Synchronization Completed',
+        message: 'All accounts successfully refreshed with encrypted sandbox feed.',
+        timestamp: 'Just now',
+        type: 'SUCCESS',
+        read: false
+      };
+      setNotifications(prev => [syncNotif, ...prev]);
+      return;
+    }
+
+    if (currentUser?.role !== 'USER') return;
+    if (isMutationRef.current) {
+      throw new Error('Another operation is already in progress. Please wait.');
+    }
+    if (accounts.length === 0) {
+      throw new Error('No accounts available to refresh.');
+    }
+    const epoch = requestEpochRef.current;
+    isMutationRef.current = true;
+    setDataError(null);
+
+    try {
+      const synced = await Promise.all(accounts.map(acc => ApiService.syncAccount(acc.id)));
+      if (epoch !== requestEpochRef.current) return;
+
+      setAccounts(synced);
+      const syncNotif: NotificationItem = {
+        id: `notif_${Date.now()}`,
+        title: 'Account Refresh Completed',
+        message: 'Stored account sync timestamps updated.',
+        timestamp: 'Just now',
+        type: 'SUCCESS',
+        read: false
+      };
+      setNotifications(prev => [syncNotif, ...prev]);
+    } catch (err) {
+      handleApiFailure(err, 'Failed to refresh accounts.', epoch);
+      throw err;
+    } finally {
+      isMutationRef.current = false;
+    }
   };
 
   const handleMarkAllNotificationsRead = () => {
@@ -251,7 +838,6 @@ export const App: React.FC = () => {
           onNavigateAuth={(v) => {
             if (v) setAuthView(v);
           }}
-          onSwitchUserRole={handleSwitchUserRole}
           onLogout={handleLogout}
         />
       )}
@@ -266,14 +852,25 @@ export const App: React.FC = () => {
         position: 'relative',
         zIndex: 10
       }}>
-        {authView === 'login' ? (
+        {isAuthChecking ? (
+          <div style={{
+            minHeight: '85vh',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: 'var(--text-secondary)',
+            fontSize: '0.9rem'
+          }}>
+            Verifying session...
+          </div>
+        ) : authView === 'login' ? (
           <LoginPage
             onLogin={handleLogin}
             onNavigateRegister={() => setAuthView('register')}
           />
         ) : authView === 'register' ? (
           <RegisterPage
-            onRegisterSuccess={handleLogin}
+            onRegisterSuccess={handleRegister}
             onNavigateLogin={() => setAuthView('login')}
           />
         ) : (
@@ -297,6 +894,28 @@ export const App: React.FC = () => {
 
             {/* Dynamic Page Router */}
             <div style={{ flex: 1, minWidth: 0 }}>
+              {dataError && (
+                <div style={{
+                  marginBottom: '1rem',
+                  padding: '0.75rem 1rem',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'rgba(239, 68, 68, 0.1)',
+                  border: '1px solid rgba(239, 68, 68, 0.35)',
+                  color: '#f87171',
+                  fontSize: '0.84rem'
+                }}>
+                  {dataError}
+                </div>
+              )}
+              {isDataLoading && activeTab === 'overview' && (
+                <div style={{
+                  marginBottom: '1rem',
+                  fontSize: '0.84rem',
+                  color: 'var(--text-secondary)'
+                }}>
+                  Loading your financial records...
+                </div>
+              )}
               {activeTab === 'overview' && (
                 <DashboardPage
                   accounts={accounts}
@@ -304,6 +923,8 @@ export const App: React.FC = () => {
                   monthlyTrends={monthlyTrends}
                   spendingCategories={spendingCategories}
                   budgets={budgets}
+                  monthlyIncome={monthlyIncome}
+                  monthlyExpenses={monthlyExpenses}
                   onOpenAddTx={() => setAddTxOpen(true)}
                   onOpenBankSync={() => setBankSyncOpen(true)}
                   onOpenArthAI={(query) => {
@@ -328,8 +949,12 @@ export const App: React.FC = () => {
                 <BudgetsPage
                   budgets={budgets}
                   goals={goals}
+                  isAdmin={isAdminUser}
                   onUpdateBudget={handleUpdateBudget}
+                  onDeleteBudget={handleDeleteBudget}
                   onAddGoal={handleAddGoal}
+                  onContributeGoal={handleContributeGoal}
+                  onDeleteGoal={handleDeleteGoal}
                   onOpenArthAI={() => setActiveTab('arth-ai')}
                   activeSection={activeSidebarSection}
                   onSelectSection={setActiveSidebarSection}
@@ -337,7 +962,7 @@ export const App: React.FC = () => {
               )}
 
               {activeTab === 'investments' && (
-                <InvestmentsPage />
+                <InvestmentsPage isAdmin={isAdminUser} />
               )}
 
               {activeTab === 'reports' && (
@@ -360,6 +985,8 @@ export const App: React.FC = () => {
                   currentUser={currentUser}
                   accounts={accounts}
                   onOpenBankSync={() => setBankSyncOpen(true)}
+                  onDeleteAccount={handleDeleteAccount}
+                  onCreateAccount={handleCreateAccount}
                 />
               )}
 

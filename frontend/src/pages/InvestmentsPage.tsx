@@ -14,42 +14,58 @@ export interface InvestmentHolding {
   folioOrSymbol: string;
 }
 
-export const InvestmentsPage: React.FC = () => {
-  const [holdings, setHoldings] = useState<InvestmentHolding[]>([
-    {
-      id: 'inv_1',
-      name: 'Nippon India Nifty 50 Index Fund Direct-G',
-      assetType: 'INDEX_ETF',
-      quantity: 842.15,
-      averageBuyPrice: 42.15,
-      currentValuation: 45200.00,
-      recordedDate: '20 Oct 2026',
-      valuationSource: 'DELAYED_FEED',
-      folioOrSymbol: 'FOLIO-88192-A'
-    },
-    {
-      id: 'inv_2',
-      name: 'Parag Parikh Flexi Cap Fund Direct-G',
-      assetType: 'EQUITY_MF',
-      quantity: 412.30,
-      averageBuyPrice: 72.80,
-      currentValuation: 36800.00,
-      recordedDate: '19 Oct 2026',
-      valuationSource: 'DELAYED_FEED',
-      folioOrSymbol: 'FOLIO-44012-P'
-    },
-    {
-      id: 'inv_3',
-      name: 'Sovereign Gold Bond (SGB 2022-23 Series II)',
-      assetType: 'GOLD_SGB',
-      quantity: 3,
-      averageBuyPrice: 5197.00,
-      currentValuation: 18000.00,
-      recordedDate: '15 Oct 2026',
-      valuationSource: 'MANUAL_ENTRY',
-      folioOrSymbol: 'RBI-SGB-2022'
-    }
-  ]);
+const ADMIN_SAMPLE_HOLDINGS: InvestmentHolding[] = [
+  {
+    id: 'inv_1',
+    name: 'Nippon India Nifty 50 Index Fund Direct-G',
+    assetType: 'INDEX_ETF',
+    quantity: 842.15,
+    averageBuyPrice: 42.15,
+    currentValuation: 45200.00,
+    recordedDate: '20 Oct 2026',
+    valuationSource: 'DELAYED_FEED',
+    folioOrSymbol: 'FOLIO-88192-A'
+  },
+  {
+    id: 'inv_2',
+    name: 'Parag Parikh Flexi Cap Fund Direct-G',
+    assetType: 'EQUITY_MF',
+    quantity: 412.30,
+    averageBuyPrice: 72.80,
+    currentValuation: 36800.00,
+    recordedDate: '19 Oct 2026',
+    valuationSource: 'DELAYED_FEED',
+    folioOrSymbol: 'FOLIO-44012-P'
+  },
+  {
+    id: 'inv_3',
+    name: 'Sovereign Gold Bond (SGB 2022-23 Series II)',
+    assetType: 'GOLD_SGB',
+    quantity: 3,
+    averageBuyPrice: 5197.00,
+    currentValuation: 18000.00,
+    recordedDate: '15 Oct 2026',
+    valuationSource: 'MANUAL_ENTRY',
+    folioOrSymbol: 'RBI-SGB-2022'
+  }
+];
+
+const ASSET_TYPE_META: Record<InvestmentHolding['assetType'], { label: string; color: string }> = {
+  INDEX_ETF: { label: 'Index ETFs', color: 'var(--brand-red)' },
+  EQUITY_MF: { label: 'Equity Mutual Funds', color: '#E85D2F' },
+  GOLD_SGB: { label: 'Gold SGBs', color: '#f59e0b' },
+  DIRECT_STOCK: { label: 'Direct Stocks', color: '#10b981' },
+  FIXED_DEPOSIT: { label: 'Fixed Deposits', color: '#38bdf8' }
+};
+
+interface InvestmentsPageProps {
+  isAdmin?: boolean;
+}
+
+export const InvestmentsPage: React.FC<InvestmentsPageProps> = ({ isAdmin = false }) => {
+  const [holdings, setHoldings] = useState<InvestmentHolding[]>(() =>
+    isAdmin ? ADMIN_SAMPLE_HOLDINGS : []
+  );
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [holdingName, setHoldingName] = useState('');
@@ -63,11 +79,15 @@ export const InvestmentsPage: React.FC = () => {
   const totalPL = currentTotalValue - totalInvested;
   const plPercent = totalInvested > 0 ? ((totalPL / totalInvested) * 100).toFixed(1) : '0';
 
-  const allocationData = [
-    { name: 'Nifty 50 Index', value: 45200, color: 'var(--brand-red)' },
-    { name: 'Flexi Cap Equity', value: 36800, color: '#E85D2F' },
-    { name: 'Gold SGBs', value: 18000, color: '#f59e0b' }
-  ];
+  const allocationMap = new Map<InvestmentHolding['assetType'], number>();
+  for (const h of holdings) {
+    allocationMap.set(h.assetType, (allocationMap.get(h.assetType) ?? 0) + h.currentValuation);
+  }
+  const allocationData = Array.from(allocationMap.entries()).map(([assetType, value]) => ({
+    name: ASSET_TYPE_META[assetType].label,
+    value,
+    color: ASSET_TYPE_META[assetType].color
+  }));
 
   const handleAddHolding = (e: React.FormEvent) => {
     e.preventDefault();
@@ -191,7 +211,18 @@ export const InvestmentsPage: React.FC = () => {
           </h3>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-            {holdings.map(h => {
+            {holdings.length === 0 ? (
+              <div style={{
+                padding: '2rem 1rem',
+                textAlign: 'center',
+                borderRadius: 'var(--radius-md)',
+                border: '1px dashed var(--border-light)',
+                color: 'var(--text-muted)',
+                fontSize: '0.84rem'
+              }}>
+                No investment holdings recorded yet. Click &quot;Add Asset Holding&quot; to track holdings locally in this session.
+              </div>
+            ) : holdings.map(h => {
               const invested = h.quantity * h.averageBuyPrice;
               const pl = h.currentValuation - invested;
               const plPct = invested > 0 ? ((pl / invested) * 100).toFixed(1) : '0';
@@ -255,43 +286,62 @@ export const InvestmentsPage: React.FC = () => {
             Diversification breakdown across equities and physical gold
           </p>
 
-          <div style={{ width: '100%', height: '220px', position: 'relative' }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={allocationData}
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={60}
-                  outerRadius={88}
-                  paddingAngle={5}
-                  dataKey="value"
-                >
-                  {allocationData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} stroke="rgba(240, 235, 215, 0.8)" strokeWidth={2} />
-                  ))}
-                </Pie>
-                <Tooltip 
-                  formatter={(val: any) => [`₹${Number(val).toLocaleString('en-IN')}`, 'Valuation']}
-                  contentStyle={{ backgroundColor: 'var(--surface-card)', border: '1px solid var(--border-glass-hover)', borderRadius: '8px', color: 'var(--text-primary)' }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', marginTop: '1rem', borderTop: '1px solid rgba(0, 0, 0, 0.04)', paddingTop: '1rem' }}>
-            {allocationData.map(item => (
-              <div key={item.name} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: item.color }} />
-                  <span style={{ color: 'var(--text-secondary)' }}>{item.name}</span>
-                </div>
-                <span style={{ color: 'var(--text-primary)', fontWeight: 600, fontFamily: 'var(--font-mono)' }}>
-                  ₹{item.value.toLocaleString('en-IN')}
-                </span>
+          {allocationData.length === 0 ? (
+            <div style={{
+              height: '220px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              textAlign: 'center',
+              padding: '1rem',
+              borderRadius: 'var(--radius-md)',
+              border: '1px dashed var(--border-light)',
+              color: 'var(--text-muted)',
+              fontSize: '0.82rem'
+            }}>
+              Add holdings to view your asset allocation breakdown.
+            </div>
+          ) : (
+            <>
+              <div style={{ width: '100%', height: '220px', position: 'relative' }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={allocationData}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={60}
+                      outerRadius={88}
+                      paddingAngle={5}
+                      dataKey="value"
+                    >
+                      {allocationData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={entry.color} stroke="rgba(240, 235, 215, 0.8)" strokeWidth={2} />
+                      ))}
+                    </Pie>
+                    <Tooltip 
+                      formatter={(val: any) => [`₹${Number(val).toLocaleString('en-IN')}`, 'Valuation']}
+                      contentStyle={{ backgroundColor: 'var(--surface-card)', border: '1px solid var(--border-glass-hover)', borderRadius: '8px', color: 'var(--text-primary)' }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
               </div>
-            ))}
-          </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', marginTop: '1rem', borderTop: '1px solid rgba(0, 0, 0, 0.04)', paddingTop: '1rem' }}>
+                {allocationData.map(item => (
+                  <div key={item.name} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: item.color }} />
+                      <span style={{ color: 'var(--text-secondary)' }}>{item.name}</span>
+                    </div>
+                    <span style={{ color: 'var(--text-primary)', fontWeight: 600, fontFamily: 'var(--font-mono)' }}>
+                      ₹{item.value.toLocaleString('en-IN')}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
         </div>
       </div>
 

@@ -5,6 +5,7 @@ import in.arthshakti.domain.User;
 import in.arthshakti.dto.goal.ContributeGoalRequest;
 import in.arthshakti.dto.goal.CreateGoalRequest;
 import in.arthshakti.dto.goal.SavingsGoalDto;
+import in.arthshakti.exception.ResourceNotFoundException;
 import in.arthshakti.repository.SavingsGoalRepository;
 import in.arthshakti.repository.UserRepository;
 import org.springframework.stereotype.Service;
@@ -56,7 +57,7 @@ public class SavingsGoalService {
 
     public SavingsGoalDto contributeToGoal(String id, String userId, ContributeGoalRequest request) {
         SavingsGoal goal = savingsGoalRepository.findByIdAndUserId(id, userId)
-                .orElseThrow(() -> new IllegalArgumentException("Savings goal not found: " + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Savings goal not found: " + id));
 
         goal.setCurrentAmount(goal.getCurrentAmount().add(request.getAmount()));
         SavingsGoal saved = savingsGoalRepository.save(goal);
@@ -65,7 +66,7 @@ public class SavingsGoalService {
 
     public void deleteGoal(String id, String userId) {
         SavingsGoal goal = savingsGoalRepository.findByIdAndUserId(id, userId)
-                .orElseThrow(() -> new IllegalArgumentException("Savings goal not found: " + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Savings goal not found: " + id));
         savingsGoalRepository.delete(goal);
     }
 

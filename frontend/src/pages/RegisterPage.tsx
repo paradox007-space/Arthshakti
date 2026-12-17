@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
-import { Mail, Lock, User as UserIcon, ArrowRight, Eye, EyeOff } from 'lucide-react';
-import type { UserRole } from '../types';
+import { Mail, Lock, User as UserIcon, ArrowRight, Eye, EyeOff, Loader2, AlertCircle } from 'lucide-react';
 
 interface RegisterPageProps {
-  onRegisterSuccess: (role: UserRole) => void;
+  onRegisterSuccess: (fullName: string, email: string, password: string) => Promise<void>;
   onNavigateLogin: () => void;
 }
 
@@ -15,6 +14,8 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onRegisterSuccess, o
   const [showPassword, setShowPassword] = useState(false);
   const [agreedTerms, setAgreedTerms] = useState(false);
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
+  const [apiError, setApiError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
 
   // Password strength scoring
   const calculateStrength = (pwd: string) => {
@@ -30,9 +31,10 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onRegisterSuccess, o
   const strengthLabels = ['Too Weak', 'Weak', 'Fair', 'Strong', 'Ultra Secure'];
   const strengthColors = ['#64748b', '#ef4444', '#f59e0b', 'var(--brand-red)', '#10b981'];
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const newErrors: { [key: string]: string } = {};
+    setApiError(null);
 
     if (!name.trim()) newErrors.name = 'Full name is required';
     if (!email || !/\S+@\S+\.\S+/.test(email)) newErrors.email = 'Valid email is required';
@@ -45,7 +47,14 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onRegisterSuccess, o
       return;
     }
 
-    onRegisterSuccess('USER');
+    setIsLoading(true);
+    try {
+      await onRegisterSuccess(name.trim(), email.trim(), password);
+    } catch (err) {
+      setApiError(err instanceof Error ? err.message : 'Unable to create account. Please try again.');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -265,13 +274,40 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({ onRegisterSuccess, o
             {errors.terms && <span style={{ fontSize: '0.74rem', color: '#f87171', marginTop: '3px', display: 'block' }}>{errors.terms}</span>}
           </div>
 
+          {/* API Error Banner */}
+          {apiError && (
+            <div style={{
+              padding: '0.75rem 0.9rem',
+              borderRadius: 'var(--radius-md)',
+              background: 'rgba(239, 68, 68, 0.1)',
+              border: '1px solid rgba(239, 68, 68, 0.35)',
+              color: '#f87171',
+              fontSize: '0.8rem',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.5rem'
+            }}>
+              <AlertCircle size={16} style={{ flexShrink: 0 }} />
+              <span>{apiError}</span>
+            </div>
+          )}
+
           {/* Register Submit */}
           <button
             type="submit"
+            disabled={isLoading}
             className="btn-primary"
-            style={{ width: '100%', padding: '0.8rem', fontSize: '0.92rem', marginTop: '0.4rem' }}
+            style={{ width: '100%', padding: '0.8rem', fontSize: '0.92rem', marginTop: '0.4rem', opacity: isLoading ? 0.75 : 1 }}
           >
-            Create Free Account <ArrowRight size={16} />
+            {isLoading ? (
+              <>
+                <Loader2 size={16} className="animate-spin" /> Creating Account...
+              </>
+            ) : (
+              <>
+                Create Free Account <ArrowRight size={16} />
+              </>
+            )}
           </button>
         </form>
 

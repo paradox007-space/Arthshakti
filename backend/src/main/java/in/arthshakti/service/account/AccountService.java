@@ -4,6 +4,7 @@ import in.arthshakti.domain.FinancialAccount;
 import in.arthshakti.domain.User;
 import in.arthshakti.dto.account.AccountDto;
 import in.arthshakti.dto.account.CreateAccountRequest;
+import in.arthshakti.exception.ResourceNotFoundException;
 import in.arthshakti.repository.FinancialAccountRepository;
 import in.arthshakti.repository.UserRepository;
 import org.springframework.stereotype.Service;
@@ -55,7 +56,7 @@ public class AccountService {
 
     public AccountDto syncAccount(String id, String userId) {
         FinancialAccount account = accountRepository.findByIdAndUserId(id, userId)
-                .orElseThrow(() -> new IllegalArgumentException("Account not found: " + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Account not found: " + id));
 
         account.setLastSynced("Just now");
         account.setSyncStatus("SYNCED");
@@ -65,7 +66,7 @@ public class AccountService {
 
     public void deleteAccount(String id, String userId) {
         FinancialAccount account = accountRepository.findByIdAndUserId(id, userId)
-                .orElseThrow(() -> new IllegalArgumentException("Account not found: " + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Account not found: " + id));
         accountRepository.delete(account);
     }
 

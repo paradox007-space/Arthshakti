@@ -4,6 +4,7 @@ import in.arthshakti.domain.Budget;
 import in.arthshakti.domain.User;
 import in.arthshakti.dto.budget.BudgetDto;
 import in.arthshakti.dto.budget.CreateBudgetRequest;
+import in.arthshakti.exception.ResourceNotFoundException;
 import in.arthshakti.repository.BudgetRepository;
 import in.arthshakti.repository.TransactionRepository;
 import in.arthshakti.repository.UserRepository;
@@ -70,7 +71,7 @@ public class BudgetService {
 
     public void deleteBudget(String id, String userId) {
         Budget b = budgetRepository.findByIdAndUserId(id, userId)
-                .orElseThrow(() -> new IllegalArgumentException("Budget not found: " + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Budget not found: " + id));
         budgetRepository.delete(b);
     }
 

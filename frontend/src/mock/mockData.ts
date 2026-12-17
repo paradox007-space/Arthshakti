@@ -216,10 +216,10 @@ export const MOCK_NOTIFICATIONS: NotificationItem[] = [
 ];
 
 export const ARTH_AI_SUGGESTIONS = [
-  'How should I allocate my idle ₹1,40,000 cash?',
-  'Should I prepay my 8.8% loan or invest in an equity SIP?',
-  'Should I invest lump sum or start a 12-month STP?',
   'Where did my money go this month?',
   'How much can I spend within my budget?',
-  'Show my income vs expenses summary.'
+  'Show my income vs expenses summary.',
+  'What are my current account balances?',
+  'How are my savings goals progressing?',
+  'What are my recent transactions?'
 ];

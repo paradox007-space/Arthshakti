@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Search, Bell, Shield, LogOut, ChevronDown, RefreshCw, UserCheck, Sparkles } from 'lucide-react';
+import { Search, Bell, Shield, LogOut, ChevronDown, RefreshCw, Sparkles } from 'lucide-react';
 import type { User } from '../../types';
 
 interface NavbarProps {
@@ -12,7 +12,6 @@ interface NavbarProps {
   onOpenArthAI: () => void;
   unreadNotifsCount: number;
   onNavigateAuth: (view: 'login' | 'register' | null) => void;
-  onSwitchUserRole: (role: 'USER' | 'ADMIN') => void;
   onLogout: () => void;
 }
 
@@ -25,7 +24,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenArthAI,
   unreadNotifsCount,
   onNavigateAuth,
-  onSwitchUserRole,
   onLogout
 }) => {
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -320,31 +318,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                  <button
-                    onClick={() => {
-                      onSwitchUserRole(currentUser.role === 'USER' ? 'ADMIN' : 'USER');
-                      setProfileMenuOpen(false);
-                    }}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '0.5rem',
-                      background: 'transparent',
-                      border: 'none',
-                      color: 'var(--text-primary)',
-                      fontSize: '0.82rem',
-                      fontFamily: 'var(--font-sans)',
-                      padding: '0.45rem 0.5rem',
-                      borderRadius: 'var(--radius-sm)',
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                      width: '100%'
-                    }}
-                  >
-                    <UserCheck size={15} style={{ color: 'var(--brand-red)' }} />
-                    Switch to {currentUser.role === 'USER' ? 'Admin Role' : 'User Role'}
-                  </button>
-
                   <button
                     onClick={() => {
                       setProfileMenuOpen(false);

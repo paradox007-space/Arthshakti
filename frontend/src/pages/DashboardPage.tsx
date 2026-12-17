@@ -19,6 +19,8 @@ interface DashboardPageProps {
   monthlyTrends: MonthlyTrend[];
   spendingCategories: { name: string; value: number; color: string; percent: number }[];
   budgets: BudgetCategory[];
+  monthlyIncome: number;
+  monthlyExpenses: number;
   onOpenAddTx: () => void;
   onOpenBankSync: () => void;
   onOpenArthAI: (query?: string) => void;
@@ -30,6 +32,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   monthlyTrends,
   spendingCategories,
   budgets,
+  monthlyIncome,
+  monthlyExpenses,
   onOpenAddTx,
   onOpenBankSync,
   onOpenArthAI
@@ -40,12 +44,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   // Calculations
   const totalBalance = accounts.reduce((acc, curr) => acc + curr.balance, 0);
-  const monthlyIncome = 125000.00;
-  const monthlyExpenses = 68211.00;
   const netSavings = monthlyIncome - monthlyExpenses;
-  const savingsRate = ((netSavings / monthlyIncome) * 100).toFixed(1);
+  const savingsRate = monthlyIncome > 0 ? ((netSavings / monthlyIncome) * 100).toFixed(1) : '0.0';
   const totalBudgetAllocated = budgets.reduce((acc, b) => acc + b.allocated, 0);
-  const budgetUtilization = Math.round((monthlyExpenses / totalBudgetAllocated) * 100);
+  const budgetUtilization = totalBudgetAllocated > 0 ? Math.round((monthlyExpenses / totalBudgetAllocated) * 100) : 0;
 
   // Filter transactions
   const filteredTransactions = transactions.filter(tx => {

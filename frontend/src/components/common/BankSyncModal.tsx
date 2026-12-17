@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { X, RefreshCw, CheckCircle2, Shield, Building2, Check, Clock } from 'lucide-react';
+import { X, RefreshCw, CheckCircle2, Shield, Building2, Check, Clock, AlertCircle } from 'lucide-react';
 import type { FinancialAccount } from '../../types';
 
 interface BankSyncModalProps {
   isOpen: boolean;
   onClose: () => void;
   accounts: FinancialAccount[];
-  onSyncAll: () => void;
+  onSyncAll: () => Promise<void> | void;
 }
 
 export const BankSyncModal: React.FC<BankSyncModalProps> = ({
@@ -17,21 +17,25 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({
 }) => {
   const [syncing, setSyncing] = useState(false);
   const [syncSuccess, setSyncSuccess] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
-  const handleSync = () => {
+  const handleSync = async () => {
+    if (syncing) return;
     setSyncing(true);
     setSyncSuccess(false);
+    setSyncError(null);
 
-    setTimeout(() => {
-      setSyncing(false);
+    try {
+      await onSyncAll();
       setSyncSuccess(true);
-      onSyncAll();
-      setTimeout(() => {
-        setSyncSuccess(false);
-      }, 3500);
-    }, 1800);
+    } catch (err) {
+      setSyncSuccess(false);
+      setSyncError(err instanceof Error ? err.message : 'Synchronization failed. Please try again.');
+    } finally {
+      setSyncing(false);
+    }
   };
 
   return (
@@ -164,8 +168,27 @@ export const BankSyncModal: React.FC<BankSyncModalProps> = ({
           ))}
         </div>
 
+        {/* Sync Error Banner */}
+        {syncError && (
+          <div style={{
+            padding: '0.75rem 1rem',
+            borderRadius: 'var(--radius-md)',
+            background: 'rgba(239, 68, 68, 0.10)',
+            border: '1px solid rgba(239, 68, 68, 0.30)',
+            color: '#f87171',
+            fontSize: '0.82rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            marginBottom: '1rem'
+          }}>
+            <AlertCircle size={16} />
+            <span>{syncError}</span>
+          </div>
+        )}
+
         {/* Sync Feedback Toast */}
-        {syncSuccess && (
+        {syncSuccess && !syncError && (
           <div style={{
             padding: '0.75rem 1rem',
             borderRadius: 'var(--radius-md)',

@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { ARTH_AI_SUGGESTIONS } from '../mock/mockData';
 import type { FinancialAccount, Transaction } from '../types';
-import { ApiService, type ChatMessageDto } from '../services/api';
+import { ApiError, ApiService, type ChatMessageDto } from '../services/api';
 
 interface ArthAIPageProps {
   transactions: Transaction[];
@@ -26,24 +26,18 @@ interface Message {
   };
 }
 
-export const ArthAIPage: React.FC<ArthAIPageProps> = ({ transactions, accounts, initialQuery }) => {
+export const ArthAIPage: React.FC<ArthAIPageProps> = ({ initialQuery }) => {
   const [messages, setMessages] = useState<Message[]>([
     {
       id: 'm_init',
       sender: 'ai',
-      text: 'Namaste! I am Arth AI, your private personal finance assistant. I am connected via read-only authorized channels to your 3 financial accounts and transaction ledger for December 2026. How can I help you optimize your money today?',
-      timestamp: 'Today, 09:00 AM',
-      provider: 'ArthAI Core Engine',
-      toolsExecuted: ['getAccountBalances', 'getCashFlowStatement']
+      text: 'Namaste! I am Arth AI, your financial assistant. Ask me about your recorded financial data, transactions, budgets, or savings.',
+      timestamp: ''
     }
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
-
-  const totalBalance = accounts.reduce((a, b) => a + b.balance, 0);
-  const totalExpenses = transactions.filter(t => t.type === 'EXPENSE').reduce((a, b) => a + b.amount, 0);
-  const totalIncome = transactions.filter(t => t.type === 'INCOME').reduce((a, b) => a + b.amount, 0);
 
   useEffect(() => {
     if (initialQuery && initialQuery.trim()) {
@@ -87,100 +81,12 @@ export const ArthAIPage: React.FC<ArthAIPageProps> = ({ transactions, accounts, 
       };
 
       setMessages(prev => [...prev, aiMessage]);
-    } catch (err: any) {
-      console.warn('Backend Arth AI call failed, activating graceful local fallback:', err);
-      // 2. High-intelligence local fallback if backend is offline/unreachable
-      let aiText = '';
-      let card: Message['dataCard'] = undefined;
-      const lower = query.toLowerCase();
-
-      if (lower.includes('category') || lower.includes('where did my money go') || lower.includes('spend') || lower.includes('expense')) {
-        aiText = `Based on your December ledger of ₹${totalExpenses.toLocaleString('en-IN')}, Food & Dining represents your largest outflow at ₹24,500 (approx 60% of budget), followed by Shopping at ₹16,800.`;
-        card = {
-          title: 'Top Outflow Breakdown',
-          metrics: [
-            { label: 'Food & Dining', value: '₹24,500 (36%)', color: '#E85D2F' },
-            { label: 'Shopping', value: '₹16,800 (25%)', color: 'var(--brand-red)' },
-            { label: 'Utilities & Bills', value: '₹12,400 (18%)', color: 'var(--brand-red)' }
-          ]
-        };
-      } else if (lower.includes('budget') || lower.includes('runway') || lower.includes('limit')) {
-        aiText = `Your overall budget consumption stands at 62%. For Food & Dining specifically, you have utilized 87.5% of your limit, leaving ₹3,500 for the remainder of this monthly cycle.`;
-        card = {
-          title: 'Budget Runway Analysis',
-          metrics: [
-            { label: 'Total Budget', value: '₹1,10,000' },
-            { label: 'Consumed', value: '₹68,211 (62%)', color: '#f59e0b' },
-            { label: 'Safe Daily Pace', value: '₹1,850/day', color: '#10b981' }
-          ]
-        };
-      } else if (lower.includes('income') || lower.includes('cash flow') || lower.includes('savings') || lower.includes('summary')) {
-        const net = totalIncome - totalExpenses;
-        const rate = totalIncome > 0 ? ((net / totalIncome) * 100).toFixed(1) : '0';
-        aiText = `Consolidated cash flow statement: Inflows: ₹${totalIncome.toLocaleString('en-IN')}, Outflows: ₹${totalExpenses.toLocaleString('en-IN')}, achieving an exceptional ${rate}% net savings rate.`;
-        card = {
-          title: 'Monthly Cash Flow Statement',
-          metrics: [
-            { label: 'Net Inflows', value: `+₹${totalIncome.toLocaleString('en-IN')}`, color: '#10b981' },
-            { label: 'Net Outflows', value: `-₹${totalExpenses.toLocaleString('en-IN')}`, color: '#f87171' },
-            { label: 'Retained Savings', value: `₹${net.toLocaleString('en-IN')}`, color: 'var(--brand-red)' }
-          ]
-        };
-      } else if (lower.includes('idle') || lower.includes('allocate') || lower.includes('reallocate') || lower.includes('surplus')) {
-        aiText = `Decision Recommendation for Surplus Cash: You currently have ₹2,15,450 in your HDFC Salary account earning ~3.0% interest. Given your monthly expense run-rate of ₹68,211, you need approximately ₹75,000 for 1-month liquid liquidity. Recommendation: Reallocate ₹1,40,000 idle cash into a Liquid Mutual Fund (7.2%) or High-Yield FD (7.1%) to earn an extra +₹5,880/year risk-free without any lock-in.`;
-        card = {
-          title: 'Surplus Capital Reallocation Decision',
-          metrics: [
-            { label: 'Surplus to Deploy', value: '₹1,40,000', color: 'var(--brand-red)' },
-            { label: 'Extra Annual Yield', value: '+₹5,880/yr (7.2%)', color: '#10b981' },
-            { label: 'Liquidity Buffer Retained', value: '2.4 Months', color: '#38bdf8' }
-          ]
-        };
-      } else if (lower.includes('prepay') || lower.includes('debt') || lower.includes('loan')) {
-        aiText = `Debt vs. Investment Decision: Your active loan carries an 8.8% borrowing cost vs historical ~12.5% expected equity CAGR. With a spread of 3.7%, the mathematically and psychologically optimal move is an AI 60/40 Hybrid Strategy: Deploy 60% of surplus (₹12,000/mo) to prepay loan principal (saving ₹65,200 guaranteed interest and shaving 14 months off debt), while allocating 40% (₹8,000/mo) into Nifty 50 Index SIP to compound long-term wealth.`;
-        card = {
-          title: 'Prepay Debt vs. Invest Decision Matrix',
-          metrics: [
-            { label: 'Optimal Strategy', value: '60/40 Hybrid Split', color: 'var(--brand-red)' },
-            { label: 'Guaranteed Interest Saved', value: '₹65,200', color: '#10b981' },
-            { label: 'Equity Wealth Created', value: '₹1,28,400', color: '#38bdf8' }
-          ]
-        };
-      } else if (lower.includes('lump sum') || lower.includes('stp') || lower.includes('sip')) {
-        aiText = `SIP vs. Lump Sum Deployment Decision: For deploying a ₹1,00,000 capital block in current equity valuations, do NOT deploy 100% upfront. Recommendation: Set up a 12-Month Systematic Transfer Plan (STP) of ₹8,333/month. Park the capital in an overnight/liquid fund earning 6.5% while dollar-cost averaging into index funds, cutting maximum drawdown risk by 64%.`;
-        card = {
-          title: 'Capital Deployment Strategy: STP vs Lump Sum',
-          metrics: [
-            { label: 'Recommended Vehicle', value: '12-Month STP', color: '#10b981' },
-            { label: 'Drawdown Defense', value: '-64% Volatility Risk', color: '#38bdf8' },
-            { label: 'Parking Yield', value: '6.5% Annualized', color: 'var(--brand-red)' }
-          ]
-        };
-      } else if (lower.includes('decision') || lower.includes('suggest') || lower.includes('recommend')) {
-        aiText = `Here are your Top 3 AI Decision Suggestions for this cycle: 1) Reallocate ₹1,40,000 idle salary cash into Liquid Mutual Fund (+₹5,880/yr risk-free). 2) Adopt a 60/40 hybrid allocation on debt prepayment vs. Nifty 50 SIP. 3) Stagger new investment lump sums across a 12-Month Systematic Transfer Plan.`;
-        card = {
-          title: 'Top AI Financial Decision Priorities',
-          metrics: [
-            { label: '1. Idle Cash Yield', value: '+₹5,880/yr', color: '#10b981' },
-            { label: '2. Debt vs Invest', value: '60/40 Hybrid', color: 'var(--brand-red)' },
-            { label: '3. Capital Deployment', value: '12-Month STP', color: '#38bdf8' }
-          ]
-        };
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setErrorNotice('Your session has expired. Please sign in again to use Arth AI.');
       } else {
-        aiText = `I have verified your connected financial accounts. Your total liquid capital stands at ₹${totalBalance.toLocaleString('en-IN')} across HDFC Bank, ICICI Bank, and Zerodha Broking. All recurring debits are funded with zero overdraft exposure.`;
+        setErrorNotice('Arth AI is temporarily unavailable. Your message was not answered. Please check your connection and try again.');
       }
-
-      const aiMessage: Message = {
-        id: `ai_${Date.now()}`,
-        sender: 'ai',
-        text: aiText,
-        timestamp: 'Just now',
-        provider: 'ArthAI Local Simulation',
-        toolsExecuted: ['getAccountBalances'],
-        dataCard: card
-      };
-
-      setMessages(prev => [...prev, aiMessage]);
     } finally {
       setLoading(false);
     }

@@ -8,9 +8,11 @@ import in.arthshakti.domain.enums.TransactionStatus;
 import in.arthshakti.domain.enums.TransactionType;
 import in.arthshakti.dto.transaction.CreateTransactionRequest;
 import in.arthshakti.dto.transaction.TransactionDto;
+import in.arthshakti.exception.ResourceNotFoundException;
 import in.arthshakti.repository.FinancialAccountRepository;
 import in.arthshakti.repository.TransactionRepository;
 import in.arthshakti.repository.UserRepository;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -71,7 +73,7 @@ public class TransactionService {
     @Transactional(readOnly = true)
     public TransactionDto getTransactionById(String id, String userId) {
         Transaction tx = transactionRepository.findByIdAndUserId(id, userId)
-                .orElseThrow(() -> new IllegalArgumentException("Transaction not found: " + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Transaction not found: " + id));
         return mapToDto(tx);
     }
 
@@ -135,13 +137,22 @@ public class TransactionService {
 
     public TransactionDto updateTransaction(String id, String userId, CreateTransactionRequest request) {
         Transaction tx = transactionRepository.findByIdAndUserId(id, userId)
-                .orElseThrow(() -> new IllegalArgumentException("Transaction not found: " + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Transaction not found: " + id));
 
         tx.setDescription(request.getDescription());
         if (request.getMerchant() != null) tx.setMerchant(request.getMerchant());
         tx.setAmount(request.getAmount());
         tx.setCategory(request.getCategory());
-        tx.setAccountName(request.getAccount());
+
+        if (request.getAccountId() != null && !request.getAccountId().isBlank()) {
+            FinancialAccount ownedAccount = accountRepository.findByIdAndUserId(request.getAccountId(), userId)
+                    .orElseThrow(() -> new AccessDeniedException("Account does not belong to authenticated user"));
+            tx.setAccountId(ownedAccount.getId());
+            tx.setAccountName(ownedAccount.getName());
+        } else {
+            tx.setAccountName(request.getAccount());
+        }
+
         if (request.getNotes() != null) tx.setNotes(request.getNotes());
         if (request.getType() != null) {
             tx.setType(TransactionType.valueOf(request.getType().toUpperCase()));
@@ -158,7 +169,7 @@ public class TransactionService {
 
     public void deleteTransaction(String id, String userId) {
         Transaction tx = transactionRepository.findByIdAndUserId(id, userId)
-                .orElseThrow(() -> new IllegalArgumentException("Transaction not found: " + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Transaction not found: " + id));
         transactionRepository.delete(tx);
     }
 
